@@ -36,6 +36,15 @@ body{background:var(--bg);color:var(--t);padding:8px}
 
 .secret-trigger{cursor:pointer;user-select:none;display:inline-block;transition:transform 0.1s}
 .secret-trigger:active{transform:scale(0.9)}
+.mgr-order-actions{display:flex;gap:5px;margin-top:6px;padding-top:6px;border-top:1px dashed #e2e8f0;justify-content:flex-end}
+.mgr-btn{padding:3px 8px;font-size:11px;font-weight:700;background:#f8fafc;color:#334155;border:1px solid #cbd5e1;border-radius:5px;cursor:pointer;transition:all 0.12s}
+.mgr-btn:hover{background:#e2e8f0;border-color:#94a3b8}
+.mgr-btn-del{background:#fff1f2;color:#dc2626;border-color:#fecdd3}
+.mgr-btn-del:hover{background:#dc2626;color:#fff;border-color:#dc2626}
+.sync-badge-pending{font-size:10px;font-weight:700;color:#b45309;background:#fef3c7;border:1px solid #fcd34d;padding:1px 5px;border-radius:4px;margin-left:4px}
+.pending-banner{background:#fffbeb;border:1.5px solid #f59e0b;border-radius:8px;padding:8px 12px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;color:#92400e}
+.btn-retry-sync{padding:4px 10px;font-size:11.5px;font-weight:700;background:#f59e0b;color:#fff;border:none;border-radius:5px;cursor:pointer;white-space:nowrap}
+.btn-retry-sync:hover{background:#d97706}
 
 /* 主版面 Grid 配置：桌面版高度完全拉齊一致，響應式自動適應手機 */
 .pos-grid{
@@ -1443,7 +1452,11 @@ function resetByHist(ent) {
     fl.base = 0; fl.tFee = 0; fl.hard = 0;
     fl.tissue = '無襯紙 ($0)';
     fl.colors = ['無指定']; fl.color = '無指定'; fl.wrap = '無指定';
-    if (e('fl-custom')) e('fl-custom').value = '';
+    ['fl-custom', 'tissue-other-text', 'wrap-other-text'].forEach(id => {
+      let el = e(id); if (el) el.value = '';
+    });
+    if (e('row-hard')) e('row-hard').style.display = 'none';
+    rstGrpFirst('grp-hard');
     if (fl.isSpec) {
       fl.style = '精緻'; fl.isSpec = false;
       let fBtn = e('grp-fl-style').querySelector('.btn');
@@ -1457,6 +1470,7 @@ function resetByHist(ent) {
     renderTissueBtns();
     renderWrapBtns();
     renderFlPrices();
+    updateBagTag();
   }
 }
 
@@ -1648,11 +1662,20 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) upda
 window.addEventListener('focus', updateBadge);
 window.addEventListener('storage', ev => { if (ev.key === STORAGE_KEY) updateBadge(); });
 
-function buildOrderText() {
+function generateOrderNo(d) {
+  d = d || new Date();
+  let hh = String(d.getHours()).padStart(2, '0');
+  let mm = String(d.getMinutes()).padStart(2, '0');
+  let ss = String(d.getSeconds()).padStart(2, '0');
+  let rr = Math.floor(Math.random() * 90 + 10);
+  return 'WY-' + hh + mm + ss + '-' + rr;
+}
+
+function buildOrderText(orderNo, dObj) {
   let tot = parseFloat(e('disp-total').textContent.replace('$', '')) || 0;
-  let d = new Date();
+  let d = dObj || new Date();
   let dt = d.getFullYear() + '/' + (d.getMonth() + 1) + '/' + d.getDate() + ' ' + d.toLocaleTimeString('zh-TW', { hour12: false });
-  let no = 'WY-' + d.getHours() + d.getMinutes() + d.getSeconds() + Math.floor(Math.random() * 90 + 10);
+  let no = orderNo || generateOrderNo(d);
   let name = e('c-name').value.trim() || '現場顧客';
   let phone = e('c-phone').value.trim() || '無';
   let pay = e('grp-pay').querySelector('.btn.active')?.textContent || '現金';
@@ -1690,11 +1713,11 @@ function sendToLine() {
   s.innerHTML = '<span style="color:#d97706;font-weight:bold">✅ 只複製明細成功（未送出紀錄）！可直接貼至 LINE</span>';
 }
 
-function buildSlipHtml() {
+function buildSlipHtml(orderNo, dObj) {
   let tot = parseFloat(e('disp-total').textContent.replace(/[$,]/g, '')) || 0;
-  let d = new Date();
+  let d = dObj || new Date();
   let dt = d.getFullYear() + '/' + (d.getMonth() + 1) + '/' + d.getDate() + ' ' + d.toLocaleTimeString('zh-TW', { hour12: false });
-  let no = 'WY-' + d.getHours() + d.getMinutes() + d.getSeconds() + Math.floor(Math.random() * 90 + 10);
+  let no = orderNo || generateOrderNo(d);
   let name = escH(e('c-name').value.trim() || '現場顧客');
   let phone = escH(e('c-phone').value.trim() || '-');
   let pay = escH(e('grp-pay').querySelector('.btn.active')?.textContent || '現金');
@@ -1755,10 +1778,135 @@ function verifyMgrPwd() {
   }
 }
 
+function buildFallbackOrderText(o) {
+  let items = [];
+  if (o.flTotal > 0) {
+    let sp = [];
+    if (o.flColor && o.flColor !== '無指定') sp.push('色系:' + o.flColor);
+    if (o.hardFee > 0) sp.push('硬紙(+50)');
+    if (o.flTissue && o.flTissue !== '無襯紙 ($0)') sp.push('襯紙:' + o.flTissue);
+    if (o.flWrap && o.flWrap !== '無指定') sp.push('包裝:' + o.flWrap);
+    let flLine = '• 鮮花 - ' + (o.flStyle || '') + ' $' + fmt(o.flTotal);
+    if (sp.length) flLine += '\n   ↳ ' + sp.join(' / ');
+    items.push(flLine);
+  }
+  if (o.burger > 0) items.push('• 漢堡盒 $' + fmt(o.burger));
+  if (o.cake4 > 0) items.push('• 現貨4吋加單 $' + fmt(o.cake4));
+  if (o.bag > 0) items.push('• 鮮花提袋 $' + fmt(o.bag));
+  if (o.cooler > 0) items.push('• 保冰袋+劑 $' + fmt(o.cooler));
+  if (o.utensils > 0) items.push('• 餐具加購 $' + fmt(o.utensils));
+  if (o.extra > 0) items.push('• 其他加購 $' + fmt(o.extra));
+  let msg = '【WUYI 門市消費明細】\n----------------------------\n時間：' + (o.timestamp || '') + '\n單號：' + (o.orderNo || '-') + ' (' + (o.operator || '櫃檯') + ')\n顧客：' + (o.name || '現場顧客') + '\n電話：' + (o.phone || '無') + '\n付款：' + (o.payment || '現金') + '\n----------------------------\n消費項目：\n' + items.join('\n') + '\n----------------------------\n應付總額：$' + fmt(o.total) + '\n';
+  if (o.remark) msg += '備註事項：' + o.remark + '\n';
+  msg += '----------------------------\n謝謝光臨 WUYI！';
+  return msg;
+}
+
+function buildFallbackSlipHtml(o) {
+  let rows = [];
+  if (o.flTotal > 0) {
+    let sp = [];
+    if (o.flColor && o.flColor !== '無指定') sp.push('色系:' + o.flColor);
+    if (o.hardFee > 0) sp.push('硬紙(+50)');
+    if (o.flTissue && o.flTissue !== '無襯紙 ($0)') sp.push('襯紙:' + o.flTissue);
+    if (o.flWrap && o.flWrap !== '無指定') sp.push('包裝:' + o.flWrap);
+    rows.push('<tr><td style="padding:3px 0"><div style="font-weight:bold">鮮花 - ' + escH(o.flStyle || '') + '</div>' + (sp.length ? '<div style="font-size:10px;color:#555">' + escH(sp.join(' / ')) + '</div>' : '') + '</td><td style="padding:3px 0;text-align:right;font-weight:bold">$' + fmt(o.flTotal) + '</td></tr>');
+  }
+  if (o.burger > 0) rows.push('<tr><td style="padding:3px 0"><div style="font-weight:bold">漢堡盒</div></td><td style="padding:3px 0;text-align:right;font-weight:bold">$' + fmt(o.burger) + '</td></tr>');
+  if (o.cake4 > 0) rows.push('<tr><td style="padding:3px 0"><div style="font-weight:bold">現貨4吋加單</div></td><td style="padding:3px 0;text-align:right;font-weight:bold">$' + fmt(o.cake4) + '</td></tr>');
+  if (o.bag > 0) rows.push('<tr><td style="padding:3px 0"><div style="font-weight:bold">鮮花提袋</div></td><td style="padding:3px 0;text-align:right;font-weight:bold">$' + fmt(o.bag) + '</td></tr>');
+  if (o.cooler > 0) rows.push('<tr><td style="padding:3px 0"><div style="font-weight:bold">保冰袋+劑</div></td><td style="padding:3px 0;text-align:right;font-weight:bold">$' + fmt(o.cooler) + '</td></tr>');
+  if (o.utensils > 0) rows.push('<tr><td style="padding:3px 0"><div style="font-weight:bold">餐具加購</div></td><td style="padding:3px 0;text-align:right;font-weight:bold">$' + fmt(o.utensils) + '</td></tr>');
+  if (o.extra > 0) rows.push('<tr><td style="padding:3px 0"><div style="font-weight:bold">其他加購</div></td><td style="padding:3px 0;text-align:right;font-weight:bold">$' + fmt(o.extra) + '</td></tr>');
+  return '<div style="text-align:center;border-bottom:1.5px solid #222;padding-bottom:4px;margin-bottom:5px"><h2 style="font-size:16px;font-weight:800;letter-spacing:1px;margin-bottom:2px">WUYI 門市消費收據</h2><div style="font-size:10px;color:#555">專屬花禮 • 甜點選物 ｜ 櫃檯結帳出單</div></div><div style="display:grid;grid-template-columns:1fr 1fr;font-size:10.5px;gap:2px;margin-bottom:5px;border-bottom:1px dashed #999;padding-bottom:4px"><div>單號：<b>' + escH(o.orderNo || '-') + '</b></div><div style="text-align:right">' + escH(o.timestamp || '') + '</div><div>顧客：<b>' + escH(o.name || '現場顧客') + '</b></div><div style="text-align:right">電話：' + escH(o.phone || '-') + '</div><div>支付：<b>' + escH(o.payment || '現金') + '</b></div><div style="text-align:right">記錄者：' + escH(o.operator || '櫃檯') + '</div></div><table style="width:100%;font-size:11px;border-collapse:collapse;margin-bottom:5px"><thead><tr style="border-bottom:1px solid #000;background:#f5f5f5"><th style="padding:2px 0;text-align:left">項目與規格</th><th style="padding:2px 0;text-align:right;width:55px">金額</th></tr></thead><tbody>' + rows.join('') + '</tbody></table><div style="border-top:1.5px solid #000;padding-top:4px;font-size:11px;line-height:1.4"><div style="display:flex;justify-content:space-between;font-size:14px;font-weight:800"><span>應付總計</span><span>$' + fmt(o.total) + '</span></div></div>' + (o.remark ? '<div style="margin-top:4px;padding:3px 5px;background:#f8f9fa;border-left:2px solid var(--f);font-size:10px">備註: ' + escH(o.remark) + '</div>' : '') + '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;border-top:1px dashed #aaa;padding-top:4px;font-size:9.5px;color:#555"><div>謝謝光臨！請憑此單對點商品</div><div style="border:1px solid #999;padding:1px 6px;border-radius:3px">門市經手章</div></div>';
+}
+
+function mgrCopyOrder(allIdx) {
+  let all = loadOrders();
+  let o = all[allIdx];
+  if (!o) return;
+  let txt = o.orderText || buildFallbackOrderText(o);
+  copyText(txt);
+  showMsg('✅ 已複製該筆訂單明細到剪貼簿！', '#2ed573');
+}
+
+function mgrPrintOrder(allIdx) {
+  let all = loadOrders();
+  let o = all[allIdx];
+  if (!o) return;
+  let html = o.slipHtml || buildFallbackSlipHtml(o);
+  e('print-slip').innerHTML = html;
+  window.focus();
+  setTimeout(() => { window.print(); }, 100);
+}
+
+function mgrDeleteOrder(allIdx) {
+  let all = loadOrders();
+  let o = all[allIdx];
+  if (!o) return;
+  let desc = (o.orderNo ? ('[' + o.orderNo + '] ') : '') + (o.timestamp || '') + ' $' + fmt(o.total);
+  if (!confirm('確定要作廢並刪除此筆訂單嗎？\n' + desc + '\n\n（註：此操作僅移除本機紀錄並重新計算今日筆數與營業額；若已寫入 Google 試算表，請另至試算表移除）')) return;
+  all.splice(allIdx, 1);
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(all)); } catch (err) { }
+  updateBadge();
+  openMgrListModal();
+  showMsg('🗑️ 已作廢刪除該筆訂單紀錄', '#d6304d');
+}
+
+async function retryPendingOrders(isAuto) {
+  if (navigator.onLine === false) {
+    if (!isAuto) alert('⚠️ 目前仍處於離線狀態，請確認網路連線後再試！');
+    return;
+  }
+  let all = loadOrders();
+  let pendingIndices = [];
+  all.forEach((o, i) => {
+    if (o && o.syncStatus === 'pending' && o.pendingPayload) pendingIndices.push(i);
+  });
+  if (pendingIndices.length === 0) {
+    if (!isAuto) showMsg('✅ 目前沒有待補傳的離線訂單', '#2ed573');
+    return;
+  }
+
+  let okCount = 0;
+  for (let idx of pendingIndices) {
+    let o = all[idx];
+    try {
+      let res = await Promise.allSettled([
+        fetch(SHEET_URL, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: o.pendingPayload.spBody }),
+        fetch(FORM_URL, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: o.pendingPayload.formBody })
+      ]);
+      if (res.some(r => r.status === 'fulfilled')) {
+        o.syncStatus = 'synced';
+        delete o.pendingPayload;
+        okCount++;
+      }
+    } catch (err) { }
+  }
+
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(all)); } catch (err) { }
+  if (e('modal-mgr-list') && e('modal-mgr-list').classList.contains('active')) {
+    openMgrListModal();
+  }
+  if (okCount > 0) {
+    showMsg('✅ 網路已恢復，成功補傳 ' + okCount + ' 筆離線訂單至試算表！', '#2ed573');
+  } else if (!isAuto) {
+    alert('⚠️ 補傳失敗，請檢查網路連線後再試一次。');
+  }
+}
+
 function openMgrListModal() {
   let modal = e('modal-mgr-list');
   let cnt = e('mgr-list-content');
-  let orders = loadTodayOrders();
+  let allOrders = loadOrders();
+  let today = dayKey();
+  let todayEntries = [];
+  allOrders.forEach((o, allIdx) => {
+    if (orderDay(o) === today) todayEntries.push({ o, allIdx });
+  });
+  let orders = todayEntries.map(x => x.o);
+  let pendingTotalCount = allOrders.filter(o => o && o.syncStatus === 'pending' && o.pendingPayload).length;
+
   let d = new Date();
   let dateStr = d.getFullYear() + '/' + (d.getMonth() + 1) + '/' + d.getDate();
 
@@ -1768,6 +1916,13 @@ function openMgrListModal() {
   let transferTotal = orders.filter(o => o.payment === '轉帳').reduce((sum, o) => sum + (parseFloat(o.total) || 0), 0);
 
   let html = '';
+  if (pendingTotalCount > 0) {
+    html += '<div class="pending-banner">';
+    html += '<span>⚠️ 尚有 <b>' + pendingTotalCount + '</b> 筆離線訂單尚未補傳至 Google 試算表</span>';
+    html += '<button type="button" class="btn-retry-sync" onclick="retryPendingOrders(false)">🔄 立即一鍵補傳</button>';
+    html += '</div>';
+  }
+
   html += '<div style="background:#f1f5f9;border:1px solid #cbd5e1;border-radius:8px;padding:10px 12px;margin-bottom:12px;display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;font-size:12.5px">';
   html += '<div><b>📅 日期：</b>' + dateStr + '</div>';
   html += '<div><b>總筆數：</b>' + orders.length + ' 筆</div>';
@@ -1778,12 +1933,14 @@ function openMgrListModal() {
   html += '<span>轉帳: $' + fmt(transferTotal) + '</span>';
   html += '</div></div>';
 
-  if (orders.length === 0) {
+  if (todayEntries.length === 0) {
     html += '<div style="text-align:center;color:#94a3b8;padding:40px 0;font-size:13px">今日尚無結帳訂單紀錄</div>';
   } else {
     html += '<div style="display:flex;flex-direction:column;gap:8px">';
-    orders.slice().reverse().forEach((o, revIdx) => {
-      let idx = orders.length - revIdx; // 倒序顯示：編號從大到小
+    todayEntries.slice().reverse().forEach((entry, revIdx) => {
+      let o = entry.o;
+      let allIdx = entry.allIdx;
+      let idx = todayEntries.length - revIdx; // 倒序顯示：編號從大到小
       let itemsSummary = [];
       if (o.flTotal > 0) {
         let sp = [];
@@ -1801,8 +1958,8 @@ function openMgrListModal() {
       if (o.extra > 0) itemsSummary.push('其他加購 $' + fmt(o.extra));
 
       html += '<div style="background:#fff;border:1px solid #cbd5e1;border-radius:8px;padding:9px 12px;box-shadow:0 1px 3px rgba(0,0,0,0.03)">';
-      html += '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;font-size:12px">';
-      html += '<div><span style="background:#0f172a;color:#fff;font-weight:800;padding:1px 6px;border-radius:4px;margin-right:5px">#' + idx + '</span><b>' + escH(o.timestamp || '') + '</b> <span style="color:#64748b">(' + escH(o.operator || '櫃檯') + ')</span></div>';
+      html += '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;font-size:12px;gap:6px;flex-wrap:wrap">';
+      html += '<div><span style="background:#0f172a;color:#fff;font-weight:800;padding:1px 6px;border-radius:4px;margin-right:5px">#' + idx + '</span>' + (o.orderNo ? '<span style="font-family:monospace;font-size:11px;color:#475569;margin-right:5px">' + escH(o.orderNo) + '</span>' : '') + '<b>' + escH(o.timestamp || '') + '</b> <span style="color:#64748b">(' + escH(o.operator || '櫃檯') + ')</span>' + (o.syncStatus === 'pending' ? '<span class="sync-badge-pending">⚠️ 待補傳</span>' : '') + '</div>';
       html += '<div style="font-size:14px;font-weight:800;color:#ff4757">$' + fmt(o.total) + ' <span style="font-size:11px;font-weight:700;color:#475569;background:#e2e8f0;padding:1px 5px;border-radius:3px;margin-left:4px">' + escH(o.payment || '現金') + '</span></div>';
       html += '</div>';
 
@@ -1814,6 +1971,11 @@ function openMgrListModal() {
       if (o.remark) {
         html += '<div style="font-size:11px;color:#d97706;margin-top:3px;background:#fef3c7;padding:2px 6px;border-radius:4px;display:inline-block">備註: ' + escH(o.remark) + '</div>';
       }
+      html += '<div class="mgr-order-actions">';
+      html += '<button type="button" class="mgr-btn" onclick="mgrCopyOrder(' + allIdx + ')">📋 複製明細</button>';
+      html += '<button type="button" class="mgr-btn" onclick="mgrPrintOrder(' + allIdx + ')">🖨️ 補印收據</button>';
+      html += '<button type="button" class="mgr-btn mgr-btn-del" onclick="mgrDeleteOrder(' + allIdx + ')">🗑️ 作廢刪除</button>';
+      html += '</div>';
       html += '</div>';
     });
     html += '</div>';
@@ -1956,19 +2118,50 @@ function printSlip() {
 async function submitOrder() {
   if (isSubmitting) return;
   let tot = parseFloat(e('disp-total').textContent.replace('$', '')) || 0;
-  if (tot === 0) { alert('請先選擇品項或輸入金額再結帳！'); return; }
 
-  let clipTxt = buildOrderText();
+  // 防呆 1：有選鮮花規格（色系/襯紙/包裝）但忘了選鮮花價格
+  let hasFlowerSpecNoPrice = (fl.style !== '無鮮花' && getFlTotal() === 0) && (
+    fl.colors.some(c => c !== '無指定' && c !== '無鮮花') ||
+    fl.tFee > 0 ||
+    (fl.wrap && fl.wrap !== '無指定' && !(fl.style === '透包' && fl.wrap === '透明'))
+  );
+  if (tot === 0) {
+    if (hasFlowerSpecNoPrice) {
+      alert('⚠️ 您已選擇鮮花規格（色系/襯紙/包裝），但尚未選擇「⑤ 鮮花價格」，請先選擇金額再結帳！');
+    } else {
+      alert('請先選擇品項或輸入金額再結帳！');
+    }
+    return;
+  }
+  if (hasFlowerSpecNoPrice) {
+    if (!confirm('⚠️ 您已選擇鮮花規格（色系/襯紙/包裝），但「⑤ 鮮花價格」目前為 $0（此單不會計入鮮花金額）。\n\n確定要直接結帳送出嗎？')) return;
+  }
+
+  // 防呆 2：現金付款且已輸入實收金額，但實收不足
+  let payment = e('grp-pay').querySelector('.btn.active')?.textContent || '現金';
+  let mValStr = e('m-received').value;
+  if (payment === '現金' && mValStr !== '') {
+    let mVal = parseFloat(mValStr) || 0;
+    if (mVal < tot) {
+      if (!confirm('⚠️ 實收現金 ($' + fmt(mVal) + ') 少於應付總額 ($' + fmt(tot) + ')，尚差 $' + fmt(tot - mVal) + '！\n\n確定要直接結帳送出嗎？')) return;
+    }
+  }
+
+  // 統一單號與時間（複製明細與收據列印共用同一單號）
+  let d = new Date();
+  let timestamp = d.toLocaleString('zh-TW', { hour12: false });
+  let orderNo = generateOrderNo(d);
+
+  let clipTxt = buildOrderText(orderNo, d);
   lastOrderMsg = clipTxt;
-  lastSlipHtml = buildSlipHtml();
+  lastSlipHtml = buildSlipHtml(orderNo, d);
   copyText(clipTxt);
 
   isSubmitting = true;
   let sb = e('btn-submit');
   if (sb) { sb.disabled = true; sb.style.opacity = '0.6'; }
 
-  let d = new Date(), timestamp = d.toLocaleString('zh-TW', { hour12: false });
-  let name = e('c-name').value.trim(), phone = e('c-phone').value.trim(), payment = e('grp-pay').querySelector('.btn.active')?.textContent || '現金', operator = getOp(), remark = e('c-remark').value.trim();
+  let name = e('c-name').value.trim(), phone = e('c-phone').value.trim(), operator = getOp(), remark = e('c-remark').value.trim();
 
   let flTotal = getFlTotal(),
       bag = itemVal.bag,
@@ -1994,56 +2187,66 @@ async function submitOrder() {
   msg.style.color = '#2f3542';
   msg.textContent = '⏳ 傳送至 Google 試算表並複製明細中...';
 
-  try {
-    let spData = new URLSearchParams({
-      timestamp: stripEmoji(timestamp),
-      operator: stripEmoji(operator),
-      payment: stripEmoji(payment),
-      name: stripEmoji(name),
-      customerName: stripEmoji(name),
-      phone: stripEmoji(phone),
-      phone3: stripEmoji(phone),
-      flowerStyle: stripEmoji(flTotal > 0 ? fl.style : '無鮮花'),
-      flowerColor: stripEmoji(flTotal > 0 ? fl.color : ''),
-      color: stripEmoji(flTotal > 0 ? fl.color : ''),
-      flowerTissue: stripEmoji(flTotal > 0 ? fl.tissue : ''),
-      flowerWrap: stripEmoji(flTotal > 0 ? fl.wrap : ''),
-      hardPaperFee: stripEmoji((flTotal > 0 && fl.hard > 0) ? ('是(+$' + fl.hard + ')') : '否'),
-      flowerTotal: flTotal || 0,
-      bag: bag || 0,
-      burger: burger || 0,
-      cake4: cake4 || 0,
-      utensils: utensils || 0,
-      cooler: cooler || 0,
-      coolerBag: cooler || 0,
-      extra: extra || 0,
-      candle: extra || 0,
-      total: tot || 0,
-      remark: stripEmoji(remark),
-      notes: stripEmoji(remark),
-      summary: stripEmojiMultiLine(clipTxt)
-    });
+  let spData = new URLSearchParams({
+    orderNo: stripEmoji(orderNo),
+    timestamp: stripEmoji(timestamp),
+    operator: stripEmoji(operator),
+    payment: stripEmoji(payment),
+    name: stripEmoji(name),
+    customerName: stripEmoji(name),
+    phone: stripEmoji(phone),
+    phone3: stripEmoji(phone),
+    flowerStyle: stripEmoji(flTotal > 0 ? fl.style : '無鮮花'),
+    flowerColor: stripEmoji(flTotal > 0 ? fl.color : ''),
+    color: stripEmoji(flTotal > 0 ? fl.color : ''),
+    flowerTissue: stripEmoji(flTotal > 0 ? fl.tissue : ''),
+    flowerWrap: stripEmoji(flTotal > 0 ? fl.wrap : ''),
+    hardPaperFee: stripEmoji((flTotal > 0 && fl.hard > 0) ? ('是(+$' + fl.hard + ')') : '否'),
+    flowerTotal: flTotal || 0,
+    bag: bag || 0,
+    burger: burger || 0,
+    cake4: cake4 || 0,
+    utensils: utensils || 0,
+    cooler: cooler || 0,
+    coolerBag: cooler || 0,
+    extra: extra || 0,
+    candle: extra || 0,
+    total: tot || 0,
+    remark: stripEmoji(remark),
+    notes: stripEmoji(remark),
+    summary: stripEmojiMultiLine(clipTxt)
+  });
 
-    let p = new URLSearchParams({
-      'entry.254247862': stripEmoji(payment),
-      'entry.776891490': flTotal || '',
-      'entry.126484467': bag || '',
-      'entry.231825051': burger || '',
-      'entry.1603443332': utensils || '',
-      'entry.300424836': cooler || '',
-      'entry.1490075931': extra || '',
-      'entry.2093768064': '',
-      'entry.1488185520': stripEmoji(info)
-    });
+  let p = new URLSearchParams({
+    'entry.254247862': stripEmoji(payment),
+    'entry.776891490': flTotal || '',
+    'entry.126484467': bag || '',
+    'entry.231825051': burger || '',
+    'entry.1603443332': utensils || '',
+    'entry.300424836': cooler || '',
+    'entry.1490075931': extra || '',
+    'entry.2093768064': '',
+    'entry.1488185520': stripEmoji(info)
+  });
 
-    await Promise.allSettled([
-      fetch(SHEET_URL, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: spData.toString() }),
-      fetch(FORM_URL, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: p.toString() })
-    ]);
-  } catch (err) { }
+  let spBody = spData.toString();
+  let formBody = p.toString();
+  let syncOk = false;
 
-  saveOrder({
-    timestamp, operator, payment, name, phone,
+  if (navigator.onLine !== false) {
+    try {
+      let results = await Promise.allSettled([
+        fetch(SHEET_URL, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: spBody }),
+        fetch(FORM_URL, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: formBody })
+      ]);
+      syncOk = results.some(r => r.status === 'fulfilled');
+    } catch (err) {
+      syncOk = false;
+    }
+  }
+
+  let orderRecord = {
+    orderNo, timestamp, operator, payment, name, phone,
     flStyle: flTotal > 0 ? fl.style : '無鮮花',
     flBase: flTotal > 0 ? fl.base : 0,
     flColor: flTotal > 0 ? fl.color : '',
@@ -2052,14 +2255,25 @@ async function submitOrder() {
     hardFee: flTotal > 0 ? fl.hard : 0,
     flTotal, bag, burger, cake4, utensils, cooler, extra, total: tot, remark,
     slipHtml: lastSlipHtml,
-    orderText: clipTxt
-  });
+    orderText: clipTxt,
+    syncStatus: syncOk ? 'synced' : 'pending'
+  };
+  if (!syncOk) {
+    orderRecord.pendingPayload = { spBody, formBody };
+  }
+  saveOrder(orderRecord);
 
   resetAll(true);
   isSubmitting = false;
   if (sb) { sb.disabled = false; sb.style.opacity = '1'; }
-  msg.style.color = '#2ed573';
-  msg.textContent = '✅ 已寫入 Google 試算表並複製明細到剪貼簿！';
+  if (syncOk) {
+    msg.style.color = '#2ed573';
+    msg.textContent = '✅ 已寫入 Google 試算表並複製明細到剪貼簿！（單號 ' + orderNo + '）';
+  } else {
+    msg.style.color = '#d97706';
+    msg.textContent = '⚠️ 網路斷線，訂單已暫存本機（待補傳）並複製明細！';
+    alert('⚠️ 偵測到網路斷線或無法連線至 Google 試算表！\n\n本筆訂單（' + orderNo + '）已暫存於本機並複製明細。\n待網路恢復後將自動補傳，亦可進入店長模式手動一鍵補傳。');
+  }
 }
 
 function resetAll(keepStatus) {
@@ -2114,6 +2328,29 @@ function resetAll(keepStatus) {
 }
 
 // ──────────────────────────────────────────────
+// 誤關頁面防呆、鍵盤 Esc 關閉彈窗、網路恢復自動補傳
+// ──────────────────────────────────────────────
+window.addEventListener('beforeunload', ev => {
+  if (!isSubmitting && getOrderItems().length > 0) {
+    ev.preventDefault();
+    ev.returnValue = '';
+  }
+});
+
+document.addEventListener('keydown', ev => {
+  if (ev.key === 'Escape') {
+    closeLastOrderModal();
+    closeMgrAuthModal();
+    closeMgrListModal();
+  }
+});
+
+window.addEventListener('online', () => { retryPendingOrders(true); });
+window.addEventListener('offline', () => {
+  showMsg('⚠️ 偵測到網路已斷線，結帳將暫存本機待補傳', '#d97706');
+});
+
+// ──────────────────────────────────────────────
 // 初始化載入
 // ──────────────────────────────────────────────
 initOp();
@@ -2126,6 +2363,7 @@ renderExtraBtns();
 updateBagTag();
 updateBadge();
 calcTotal();
+if (navigator.onLine !== false) retryPendingOrders(true);
 </script>
 </body>
 </html>
